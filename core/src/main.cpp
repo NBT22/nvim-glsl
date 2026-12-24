@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <glslang/Public/ShaderLang.h>
 #include <iostream>
 #include <vector>
 #include "Config.hpp"
@@ -13,6 +14,6 @@ int main()
     std::cin.read(data.data(), static_cast<int64_t>(size));
 
     Config config = Config(data.data());
-    std::cout << config.preamble() << std::endl;
+    std::cout << config.stagePreamble(EShLangVertex) << std::endl;
     return 0;
 }

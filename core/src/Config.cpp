@@ -1,5 +1,4 @@
 #include <cstdint>
-#include <iostream>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -86,24 +85,71 @@ Config::Config(const void *binary): debounce_(read<uint64_t>(binary))
     relativeIncludeDirs_ = read<std::vector<std::string>>(binary);
     systemIncludeDirs_ = read<std::vector<std::string>>(binary);
 
-    defines_ = read<std::vector<std::string>>(binary);
-    implicitExtensions_ = read<std::vector<std::string>>(binary);
+    const std::vector<std::string> defines = read<std::vector<std::string>>(binary);
+    const std::vector<std::string> implicitExtensions = read<std::vector<std::string>>(binary);
     std::stringstream preambleString{};
-    for (const std::string &extension: implicitExtensions_)
+    for (const std::string &extension: implicitExtensions)
     {
         preambleString << "#extension " << extension << " : require\n";
     }
-    for (const std::string &define: defines_)
+    for (const std::string &define: defines)
     {
         preambleString << "#define " << define << '\n';
     }
     preambleString << read<std::string>(binary) << '\n';
-    preamble_ = preambleString.str();
 
-    // TODO: Loading the per-stage preambles will be Fun™
+    const auto createStagePreamble = [this, &binary, &preambleString](const EShLanguage stage) -> void {
+        const std::vector<std::string> stageDefines = read<std::vector<std::string>>(binary);
+        std::stringstream stagePreambleString{};
+        stagePreambleString << preambleString.str();
+        for (const std::string &define: stageDefines)
+        {
+            stagePreambleString << "#define " << define << '\n';
+        }
+        stagePreambles_[stage] = stagePreambleString.str();
+    };
+    createStagePreamble(EShLangVertex);
+    createStagePreamble(EShLangTessControl);
+    createStagePreamble(EShLangTessEvaluation);
+    createStagePreamble(EShLangGeometry);
+    createStagePreamble(EShLangFragment);
+    createStagePreamble(EShLangCompute);
+    createStagePreamble(EShLangRayGen);
+    createStagePreamble(EShLangIntersect);
+    createStagePreamble(EShLangAnyHit);
+    createStagePreamble(EShLangClosestHit);
+    createStagePreamble(EShLangMiss);
+    createStagePreamble(EShLangCallable);
+    createStagePreamble(EShLangTask);
+    createStagePreamble(EShLangMesh);
 }
 
-bool Config::isValid() const
+bool Config::valid() const
 {
     return valid_;
+}
+
+uint64_t Config::debounceMs() const
+{
+    return debounce_;
+}
+
+glslang::EshTargetClientVersion Config::targetClientVersion() const
+{
+    return version_;
+}
+
+const std::vector<std::string> &Config::relativeIncludeDirs() const
+{
+    return relativeIncludeDirs_;
+}
+
+const std::vector<std::string> &Config::systemIncludeDirs() const
+{
+    return systemIncludeDirs_;
+}
+
+std::string Config::stagePreamble(EShLanguage stage) const
+{
+    return stagePreambles_.at(stage);
 }

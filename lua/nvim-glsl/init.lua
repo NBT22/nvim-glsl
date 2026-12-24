@@ -72,6 +72,24 @@ local function getOptionsAsBinary(options)
 	binaryStream:appendArray(options.implicit_extensions, DEFAULT_OPTIONS.implicit_extensions)
 	binaryStream:append(options.preamble, DEFAULT_OPTIONS.preamble)
 
+	if options.stage_defines == nil then
+		options.stage_defines = DEFAULT_OPTIONS.stage_defines
+	end
+	binaryStream:appendArray(options.stage_defines.vert, DEFAULT_OPTIONS.stage_defines.vert)
+	binaryStream:appendArray(options.stage_defines.tesc, DEFAULT_OPTIONS.stage_defines.tesc)
+	binaryStream:appendArray(options.stage_defines.tese, DEFAULT_OPTIONS.stage_defines.tese)
+	binaryStream:appendArray(options.stage_defines.geom, DEFAULT_OPTIONS.stage_defines.geom)
+	binaryStream:appendArray(options.stage_defines.frag, DEFAULT_OPTIONS.stage_defines.frag)
+	binaryStream:appendArray(options.stage_defines.comp, DEFAULT_OPTIONS.stage_defines.comp)
+	binaryStream:appendArray(options.stage_defines.rgen, DEFAULT_OPTIONS.stage_defines.rgen)
+	binaryStream:appendArray(options.stage_defines.rint, DEFAULT_OPTIONS.stage_defines.rint)
+	binaryStream:appendArray(options.stage_defines.rahit, DEFAULT_OPTIONS.stage_defines.rahit)
+	binaryStream:appendArray(options.stage_defines.rchit, DEFAULT_OPTIONS.stage_defines.rchit)
+	binaryStream:appendArray(options.stage_defines.rmiss, DEFAULT_OPTIONS.stage_defines.rmiss)
+	binaryStream:appendArray(options.stage_defines.rcall, DEFAULT_OPTIONS.stage_defines.rcall)
+	binaryStream:appendArray(options.stage_defines.task, DEFAULT_OPTIONS.stage_defines.task)
+	binaryStream:appendArray(options.stage_defines.mesh, DEFAULT_OPTIONS.stage_defines.mesh)
+
 	return binaryStream
 end
 
