@@ -1,5 +1,7 @@
 #include <cstdint>
+#include <iostream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include "Config.hpp"
 #include "glslang/Public/ShaderLang.h"
@@ -14,30 +16,29 @@ template<typename T> T read(const void *&binary)
 }
 template<> std::string read<std::string>(const void *&binary)
 {
-    const size_t length = read<size_t>(binary);
+    const uint64_t length = read<uint64_t>(binary);
     if (length == 0)
     {
         return "";
     }
     std::string output;
-    output.reserve(length + 1);
-    for (size_t i = 0; i < length; i++)
+    output.reserve(length);
+    for (uint64_t i = 0; i < length; i++)
     {
         output.push_back(read<char>(binary));
     }
-    output.push_back('\0');
     return output;
 }
 template<> std::vector<std::string> read<std::vector<std::string>>(const void *&binary)
 {
-    const size_t length = read<size_t>(binary);
+    const uint64_t length = read<uint64_t>(binary);
     if (length == 0)
     {
         return {};
     }
     std::vector<std::string> output;
     output.reserve(length);
-    for (size_t i = 0; i < length; i++)
+    for (uint64_t i = 0; i < length; i++)
     {
         output.emplace_back(read<std::string>(binary));
     }
@@ -69,7 +70,7 @@ std::optional<glslang::EshTargetClientVersion> getClientVersion(const std::strin
 }
 } // namespace
 
-Config::Config(const void *binary): debounce_(read<uint32_t>(binary))
+Config::Config(const void *binary): debounce_(read<uint64_t>(binary))
 {
     const std::string targetVersionString = read<std::string>(binary);
     if (!targetVersionString.empty())
@@ -84,7 +85,22 @@ Config::Config(const void *binary): debounce_(read<uint32_t>(binary))
     }
     relativeIncludeDirs_ = read<std::vector<std::string>>(binary);
     systemIncludeDirs_ = read<std::vector<std::string>>(binary);
-    // TODO: Loading the preambles will be Fun™
+
+    defines_ = read<std::vector<std::string>>(binary);
+    implicitExtensions_ = read<std::vector<std::string>>(binary);
+    std::stringstream preambleString{};
+    for (const std::string &extension: implicitExtensions_)
+    {
+        preambleString << "#extension " << extension << " : require\n";
+    }
+    for (const std::string &define: defines_)
+    {
+        preambleString << "#define " << define << '\n';
+    }
+    preambleString << read<std::string>(binary) << '\n';
+    preamble_ = preambleString.str();
+
+    // TODO: Loading the per-stage preambles will be Fun™
 }
 
 bool Config::isValid() const

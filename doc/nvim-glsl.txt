@@ -94,6 +94,7 @@ Pass options to `setup()`, or to `opts` with lazy.nvim. These are the defaults: 
 
       --- Preprocessor definitions to use in every shader.
       --- The `__NVIM__` macro will always be available to the linter
+      --- TODO: Make this support defining a macro with a value
       defines = {},
 
       --- Extensions that will be automatically enabled during linting
