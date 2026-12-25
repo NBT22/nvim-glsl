@@ -27,19 +27,23 @@ function BinaryStream:length()
 	return numberToString(#self.data)
 end
 
+function BinaryStream:appendRaw(data)
+	self.data = self.data .. data
+end
+
 function BinaryStream:append(data, default)
 	if data == nil and default ~= nil then
 		self:append(default)
 	elseif type(data) == "number" then
-		self.data = self.data .. numberToString(data)
+		self:appendRaw(numberToString(data))
 	elseif type(data) == "string" then
-		self.data = self.data .. numberToString(#data)
-		self.data = self.data .. data
+		self:appendRaw(numberToString(#data))
+		self:appendRaw(data)
 	elseif type(data) == "boolean" then
 		if data then
-			self.data = self.data .. "\1"
+			self:appendRaw("\1")
 		else
-			self.data = self.data .. "\0"
+			self:appendRaw("\0")
 		end
 	else
 		-- TODO: Error

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.22.1)
+cmake_minimum_required(VERSION 4.0)
 project(nvim-glsl-core CXX)
 
 if(NOT CMAKE_BUILD_TYPE)
@@ -6,6 +6,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(BUILD_SHARED_LIBS OFF)
 
 find_package(Threads REQUIRED)
@@ -25,8 +26,10 @@ target_compile_options(glslang PRIVATE -w) # Warnings are no fun :(
 add_executable(nvim-glsl-core
     src/main.cpp
     src/Config.cpp
+    src/ShaderCompiler.cpp
 
     include/Config.hpp
+    include/ShaderCompiler.hpp
 )
 target_include_directories(nvim-glsl-core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(nvim-glsl-core PRIVATE glslang glslang-default-resource-limits Threads::Threads)

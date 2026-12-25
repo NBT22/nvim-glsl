@@ -96,10 +96,27 @@ end
 --- @param opts? Options See `:help nvim-glsl-config` for documentation
 function M.setup(opts)
 	local optionsBinaryStream = getOptionsAsBinary(opts)
-	local coreProcess = vim.system(vim.api.nvim_get_runtime_file("core/build/nvim-glsl-core", false), { stdin = true })
+	local coreProcess = vim.system(vim.api.nvim_get_runtime_file("core/build/nvim-glsl-core", false), {
+		stdin = true,
+		stdout = function(err, data)
+			if data ~= nil then
+				vim.schedule(function()
+					print(data)
+				end)
+			end
+		end,
+	})
+	coreProcess:write("\1")
 	coreProcess:write(optionsBinaryStream:length())
 	coreProcess:write(optionsBinaryStream:str())
-	vim.api.nvim_err_writeln(coreProcess:wait().stdout)
+
+	vim.api.nvim_create_user_command("GlslLint", function()
+		coreProcess:write("\2")
+		local bufferBinaryStream = BinaryStream.new()
+		bufferBinaryStream:append(vim.api.nvim_buf_get_name(0))
+		bufferBinaryStream:append(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"))
+		coreProcess:write(bufferBinaryStream:str())
+	end, { desc = "Check the current shader with glslang now" })
 end
 
 return M

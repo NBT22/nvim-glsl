@@ -149,7 +149,7 @@ const std::vector<std::string> &Config::systemIncludeDirs() const
     return systemIncludeDirs_;
 }
 
-std::string Config::stagePreamble(EShLanguage stage) const
+const std::string &Config::stagePreamble(EShLanguage stage) const
 {
     return stagePreambles_.at(stage);
 }

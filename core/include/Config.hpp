@@ -1,3 +1,5 @@
+#pragma once
+
 #include <cstdint>
 #include <glslang/Public/ShaderLang.h>
 #include <string>
@@ -14,7 +16,7 @@ class Config
         [[nodiscard]] glslang::EshTargetClientVersion targetClientVersion() const;
         [[nodiscard]] const std::vector<std::string> &relativeIncludeDirs() const;
         [[nodiscard]] const std::vector<std::string> &systemIncludeDirs() const;
-        [[nodiscard]] std::string stagePreamble(EShLanguage stage) const;
+        [[nodiscard]] const std::string &stagePreamble(EShLanguage stage) const;
 
     private:
         static constexpr uint32_t DEFAULT_DEBOUNCE_MS = 200;
