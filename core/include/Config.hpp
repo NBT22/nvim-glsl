@@ -8,7 +8,7 @@
 class Config
 {
     public:
-        // TODO: This is an exceptionally unsafe function :3
+        Config() = default;
         explicit Config(const void *binary);
 
         [[nodiscard]] bool valid() const;

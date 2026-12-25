@@ -93,25 +93,68 @@ local function getOptionsAsBinary(options)
 	return binaryStream
 end
 
+local MessageType = {
+	EXIT = 0,
+	INVALID = 1,
+	CONFIG_REQUEST = 2,
+	CONFIG_SUCCESS = 3,
+	CONFIG_FAILED = 4,
+	LINT_REQUEST = 5,
+	LINT_SUCCESS = 6,
+	LINT_FAILED = 7,
+}
+
+--- @type vim.SystemObj
+local coreProcess = nil
+
+function M.stop()
+	if coreProcess and not coreProcess:is_closing() then
+		coreProcess:write(string.char(MessageType.EXIT))
+		coreProcess:wait(1000)
+		if not coreProcess:is_closing() then
+			coreProcess:close()
+		end
+	end
+end
+
+function M.deactivate()
+	M.stop()
+end
+
 --- @param opts? Options See `:help nvim-glsl-config` for documentation
 function M.setup(opts)
+	M.stop()
 	local optionsBinaryStream = getOptionsAsBinary(opts)
-	local coreProcess = vim.system(vim.api.nvim_get_runtime_file("core/build/nvim-glsl-core", false), {
+	coreProcess = vim.system(vim.api.nvim_get_runtime_file("core/build/nvim-glsl-core", false), {
 		stdin = true,
 		stdout = function(err, data)
 			if data ~= nil then
 				vim.schedule(function()
-					print(data)
+					local binaryStream = BinaryStream.new(data)
+					local messageType = binaryStream:readByte()
+					if messageType == MessageType.CONFIG_FAILED then
+						-- TODO: How did you do this...
+					elseif messageType == MessageType.CONFIG_SUCCESS then
+						-- Uhhh idk I don't really need to know this I only need to know if it failed
+					elseif messageType == MessageType.LINT_FAILED then
+						print(binaryStream:readString())
+						-- TODO: Lint failed :(
+					elseif messageType == MessageType.LINT_SUCCESS then
+						print(binaryStream:readString())
+					else
+						print("Unhandled message type " .. messageType)
+					end
 				end)
 			end
 		end,
 	})
-	coreProcess:write("\1")
-	coreProcess:write(optionsBinaryStream:length())
+
+	coreProcess:write(string.char(MessageType.CONFIG_REQUEST))
+	coreProcess:write(optionsBinaryStream:lengthStr())
 	coreProcess:write(optionsBinaryStream:str())
 
 	vim.api.nvim_create_user_command("GlslLint", function()
-		coreProcess:write("\2")
+		coreProcess:write(string.char(MessageType.LINT_REQUEST))
 		local bufferBinaryStream = BinaryStream.new()
 		bufferBinaryStream:append(vim.api.nvim_buf_get_name(0))
 		bufferBinaryStream:append(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"))

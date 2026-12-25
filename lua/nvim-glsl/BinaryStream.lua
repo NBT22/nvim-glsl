@@ -1,21 +1,15 @@
 local BinaryStream = {}
 BinaryStream.__index = BinaryStream
 
---- A slightly evil but 100% functional way to convert a number to a string representing a uint64_t
---- @param val number The number to convert to a byte string
---- @return string str The number as a little-endian byte string
-local function numberToString(val)
-	local str = ""
-	for _ = 1, 8 do
-		str = str .. string.char(val % 256)
-		val = val / 256
-	end
-	return str
-end
+local ffi = require("ffi")
 
-function BinaryStream.new()
+function BinaryStream.new(stream)
+	if stream == nil then
+		stream = ""
+	end
 	local self = setmetatable({}, BinaryStream)
-	self.data = ""
+	self.data = stream
+	self.pos = 1
 	return self
 end
 
@@ -24,20 +18,43 @@ function BinaryStream:str()
 end
 
 function BinaryStream:length()
-	return numberToString(#self.data)
+	return #self.data
+end
+
+function BinaryStream:lengthStr()
+	return ffi.string(ffi.new("uint64_t[1]", self:length()), 8)
+end
+
+function BinaryStream:readRaw(num)
+	local data = self.data:sub(self.pos, self.pos + num)
+	self.pos = self.pos + num
+	return data
+end
+
+function BinaryStream:readByte()
+	return string.byte(self:readRaw(1))
+end
+
+function BinaryStream:readNumber()
+	return tonumber(ffi.cast("const uint64_t*", self:readRaw(8))[0])
+end
+
+function BinaryStream:readString()
+	return self:readRaw(self:readNumber())
 end
 
 function BinaryStream:appendRaw(data)
 	self.data = self.data .. data
+	self.pos = self.pos + #data
 end
 
 function BinaryStream:append(data, default)
 	if data == nil and default ~= nil then
 		self:append(default)
 	elseif type(data) == "number" then
-		self:appendRaw(numberToString(data))
+		self:appendRaw(ffi.string(ffi.new("uint64_t[1]", data), 8))
 	elseif type(data) == "string" then
-		self:appendRaw(numberToString(#data))
+		self:append(#data)
 		self:appendRaw(data)
 	elseif type(data) == "boolean" then
 		if data then

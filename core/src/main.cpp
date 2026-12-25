@@ -1,6 +1,10 @@
+#include <concepts>
 #include <cstdint>
+#include <cstdio>
 #include <glslang/Public/ShaderLang.h>
 #include <iostream>
+#include <thread>
+#include <utility>
 #include <vector>
 #include "Config.hpp"
 #include "ShaderCompiler.hpp"
@@ -9,9 +13,14 @@ namespace
 {
 enum class MessageType : uint8_t
 {
-    DONE = 0,
-    CONFIG = 1,
-    LINT = 2,
+    EXIT = 0,
+    INVALID = 1,
+    CONFIG_REQUEST = 2,
+    CONFIG_SUCCESS = 3,
+    CONFIG_FAILED = 4,
+    LINT_REQUEST = 5,
+    LINT_SUCCESS = 6,
+    LINT_FAILED = 7,
 };
 
 template<typename T> T read()
@@ -38,34 +47,84 @@ template<> std::vector<char> read<std::vector<char>>()
     std::cin.read(data.data(), static_cast<int64_t>(size));
     return data;
 }
+
+template<typename T> void write(const T *data, uint64_t length)
+{
+    std::cout.write(reinterpret_cast<const char *>(data), length * sizeof(T));
+}
+
+template<typename T> void write(const T &val)
+{
+    write(&val, 1);
+}
+template<> void write<bool>(const bool &val)
+{
+    const uint8_t byte = val ? 1 : 0;
+    write(byte);
+}
+template<> void write<std::string>(const std::string &val)
+{
+    const size_t length = val.length();
+    std::cout.write(reinterpret_cast<const char *>(&length), sizeof(length));
+    write(val.c_str(), val.length());
+}
+template<> void write<std::vector<std::string>>(const std::vector<std::string> &val)
+{
+    write(val.size());
+    for (const std::string &str: val)
+    {
+        write(str);
+    }
+}
 } // namespace
 
 int main()
 {
-    MessageType messageType = read<MessageType>();
-    if (messageType != MessageType::CONFIG)
+    std::vector<char> configVector;
+    Config config;
+    while (read<MessageType>() != MessageType::CONFIG_REQUEST ||
+           (configVector = read<std::vector<char>>(), config = Config(configVector.data()), !config.valid()))
     {
-        return -1;
+        write<MessageType>(MessageType::CONFIG_FAILED);
+        std::cout.flush();
+        break;
     }
 
-    Config config = Config(read<std::vector<char>>().data());
     ShaderCompiler shaderCompiler = ShaderCompiler(config);
+
+    write<MessageType>(MessageType::CONFIG_SUCCESS);
+    std::cout.flush();
 
     while (true)
     {
-        std::cin.read(reinterpret_cast<char *>(&messageType), 1);
-        switch (messageType)
+        switch (read<MessageType>())
         {
-            case MessageType::DONE:
+            case MessageType::EXIT:
                 return 0;
-            case MessageType::CONFIG:
-                return -1;
-            case MessageType::LINT:
+            case MessageType::INVALID:
+            case MessageType::CONFIG_REQUEST:
+            case MessageType::CONFIG_SUCCESS:
+            case MessageType::CONFIG_FAILED:
+            case MessageType::LINT_SUCCESS:
+            case MessageType::LINT_FAILED:
+                write<MessageType>(MessageType::INVALID);
+                std::cout.flush();
+                break;
+            case MessageType::LINT_REQUEST:
                 const std::string fileName = read<std::string>();
                 const std::string sourceCode = read<std::string>();
-                std::string log = "";
-                std::cout << shaderCompiler.compileStage(sourceCode, fileName, log) << std::endl;
-                std::cout << log << std::endl;
+
+                std::string log;
+                if (!shaderCompiler.compileStage(sourceCode, fileName, log))
+                {
+                    write<MessageType>(MessageType::LINT_FAILED);
+                    write<std::string>(log);
+                    std::cout.flush();
+                    break;
+                }
+                write<MessageType>(MessageType::LINT_SUCCESS);
+                write<std::string>("Linting successful!! :3");
+                std::cout.flush();
                 break;
         }
     }
