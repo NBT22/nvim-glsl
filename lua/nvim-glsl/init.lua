@@ -41,6 +41,75 @@ local DEFAULT_OPTIONS = {
 	},
 }
 
+--- Finds the nearest project config file to the given buffer and returns the contents
+--- @param buf integer The index of the buffer to find the config for
+--- @return Options
+local function getProjectConfig(buf)
+	local bufferPath = vim.api.nvim_buf_get_name(buf)
+	if bufferPath == "" or not vim.uv.fs_stat(vim.fs.dirname(bufferPath)) then
+		bufferPath = vim.fs.joinpath(vim.fn.getcwd(), bufferPath ~= "" and vim.fs.basename(bufferPath) or "unnamed")
+	end
+	local configPath = vim.fs.find(
+		".nvim-glsl.json",
+		{ upward = true, path = vim.fs.dirname(bufferPath), type = "file", stop = vim.fs.dirname(vim.fn.getcwd()) }
+	)[1]
+	if configPath == nil then
+		return {}
+	end
+	local configDir = vim.fs.dirname(vim.fs.abspath(configPath)) .. "/"
+	local ok, data = pcall(vim.json.decode, table.concat(vim.fn.readfile(configPath), "\n"))
+	if not ok then
+		-- TODO: Handle failure
+		return {}
+	end
+	---@type Options
+	local options = {
+		debounce_ms = data.debounce_ms,
+		target_env = data.target_env,
+		relative_include_dirs = nil,
+		system_include_dirs = nil,
+		defines = data.defines,
+		implicit_extensions = data.implicit_extensions,
+		preamble = data.preamble,
+		stage_defines = nil,
+	}
+	if data.relative_include_dirs ~= nil then
+		options.relative_include_dirs = {}
+		for _, dir in ipairs(data.relative_include_dirs) do
+			options.relative_include_dirs[#options.relative_include_dirs + 1] = configDir .. dir
+		end
+	end
+	if data.system_include_dirs ~= nil then
+		options.system_include_dirs = {}
+		for _, dir in ipairs(data.system_include_dirs) do
+			options.system_include_dirs[#options.system_include_dirs + 1] = configDir .. dir
+		end
+	end
+	if data.stage_defines ~= nil then
+		local function store(field)
+			if data.stage_defines[field] ~= nil then
+				options.stage_defines[field] = data.stage_defines[field]
+			end
+		end
+		options.stage_defines = {}
+		store("vert")
+		store("tesc")
+		store("tese")
+		store("geom")
+		store("frag")
+		store("comp")
+		store("rgen")
+		store("rint")
+		store("rahit")
+		store("rchit")
+		store("rmiss")
+		store("rcall")
+		store("task")
+		store("mesh")
+	end
+	return options
+end
+
 --- @param options? Options
 local function getOptionsAsBinary(options)
 	local binaryStream = BinaryStream.new()
@@ -49,7 +118,20 @@ local function getOptionsAsBinary(options)
 		return getOptionsAsBinary(DEFAULT_OPTIONS)
 	end
 
-	binaryStream:append(options.debounce_ms, DEFAULT_OPTIONS.debounce_ms)
+	local projectOptions = getProjectConfig(0)
+
+	--- @return number|string|boolean|string[]
+	local function default(field)
+		if projectOptions ~= nil and projectOptions[field] ~= nil then
+			return projectOptions[field]
+		end
+		if options ~= nil and options[field] ~= nil then
+			return options[field]
+		end
+		return DEFAULT_OPTIONS[field]
+	end
+
+	binaryStream:append(default("debounce_ms"))
 
 	if
 		options.target_env ~= nil
@@ -64,32 +146,43 @@ local function getOptionsAsBinary(options)
 		-- TODO: Log warning
 		binaryStream:append(DEFAULT_OPTIONS.target_env)
 	else
-		binaryStream:append(options.target_env, DEFAULT_OPTIONS.target_env)
+		binaryStream:append(default("target_env"))
 	end
 
-	binaryStream:appendArray(options.relative_include_dirs, DEFAULT_OPTIONS.relative_include_dirs)
-	binaryStream:appendArray(options.system_include_dirs, DEFAULT_OPTIONS.system_include_dirs)
-	binaryStream:appendArray(options.defines, DEFAULT_OPTIONS.defines)
-	binaryStream:appendArray(options.implicit_extensions, DEFAULT_OPTIONS.implicit_extensions)
-	binaryStream:append(options.preamble, DEFAULT_OPTIONS.preamble)
+	binaryStream:append(default("relative_include_dirs"))
+	binaryStream:append(default("system_include_dirs"))
+	binaryStream:append(default("defines"))
+	binaryStream:append(default("implicit_extensions"))
+	binaryStream:append(default("preamble"))
 
-	if options.stage_defines == nil then
-		options.stage_defines = DEFAULT_OPTIONS.stage_defines
+	--- @return string[]
+	local function defaultStageDefine(field)
+		if
+			projectOptions ~= nil
+			and projectOptions.stage_defines ~= nil
+			and projectOptions.stage_defines[field] ~= nil
+		then
+			return projectOptions.stage_defines[field]
+		end
+		if options ~= nil and options.stage_defines ~= nil and options.stage_defines[field] ~= nil then
+			return options.stage_defines[field]
+		end
+		return DEFAULT_OPTIONS.stage_defines[field]
 	end
-	binaryStream:appendArray(options.stage_defines.vert, DEFAULT_OPTIONS.stage_defines.vert)
-	binaryStream:appendArray(options.stage_defines.tesc, DEFAULT_OPTIONS.stage_defines.tesc)
-	binaryStream:appendArray(options.stage_defines.tese, DEFAULT_OPTIONS.stage_defines.tese)
-	binaryStream:appendArray(options.stage_defines.geom, DEFAULT_OPTIONS.stage_defines.geom)
-	binaryStream:appendArray(options.stage_defines.frag, DEFAULT_OPTIONS.stage_defines.frag)
-	binaryStream:appendArray(options.stage_defines.comp, DEFAULT_OPTIONS.stage_defines.comp)
-	binaryStream:appendArray(options.stage_defines.rgen, DEFAULT_OPTIONS.stage_defines.rgen)
-	binaryStream:appendArray(options.stage_defines.rint, DEFAULT_OPTIONS.stage_defines.rint)
-	binaryStream:appendArray(options.stage_defines.rahit, DEFAULT_OPTIONS.stage_defines.rahit)
-	binaryStream:appendArray(options.stage_defines.rchit, DEFAULT_OPTIONS.stage_defines.rchit)
-	binaryStream:appendArray(options.stage_defines.rmiss, DEFAULT_OPTIONS.stage_defines.rmiss)
-	binaryStream:appendArray(options.stage_defines.rcall, DEFAULT_OPTIONS.stage_defines.rcall)
-	binaryStream:appendArray(options.stage_defines.task, DEFAULT_OPTIONS.stage_defines.task)
-	binaryStream:appendArray(options.stage_defines.mesh, DEFAULT_OPTIONS.stage_defines.mesh)
+	binaryStream:append(defaultStageDefine("vert"))
+	binaryStream:append(defaultStageDefine("tesc"))
+	binaryStream:append(defaultStageDefine("tese"))
+	binaryStream:append(defaultStageDefine("geom"))
+	binaryStream:append(defaultStageDefine("frag"))
+	binaryStream:append(defaultStageDefine("comp"))
+	binaryStream:append(defaultStageDefine("rgen"))
+	binaryStream:append(defaultStageDefine("rint"))
+	binaryStream:append(defaultStageDefine("rahit"))
+	binaryStream:append(defaultStageDefine("rchit"))
+	binaryStream:append(defaultStageDefine("rmiss"))
+	binaryStream:append(defaultStageDefine("rcall"))
+	binaryStream:append(defaultStageDefine("task"))
+	binaryStream:append(defaultStageDefine("mesh"))
 
 	return binaryStream
 end

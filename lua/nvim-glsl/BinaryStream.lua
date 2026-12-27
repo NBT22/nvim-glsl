@@ -72,12 +72,9 @@ end
 
 --- Appends some data to the end of a stream
 --- @generic T: number|string|boolean
---- @param data T The data to write to the stream
---- @param default? T The default data to write, if the `data` param is nil
-function BinaryStream:append(data, default)
-	if data == nil and default ~= nil then
-		self:append(default)
-	elseif type(data) == "number" then
+--- @param data T|T[] The data to write to the stream
+function BinaryStream:append(data)
+	if type(data) == "number" then
 		self:appendRaw(ffi.string(ffi.new("uint64_t[1]", data), 8))
 	elseif type(data) == "string" then
 		self:append(#data)
@@ -88,27 +85,14 @@ function BinaryStream:append(data, default)
 		else
 			self:appendRaw("\0")
 		end
+	elseif type(data) == "table" then
+		-- TODO: This technically accepts any table but I only want to to be arrays
+		self:append(#data)
+		for i = 1, #data do
+			self:append(data[i])
+		end
 	else
 		-- TODO: Error
-	end
-end
-
---- Appends an array of data to the stream
---- @generic T: number|string|boolean
---- @param array T[] The data to write to the stream
---- @param default? T[] The default data to write, if the `array` param is nil
-function BinaryStream:appendArray(array, default)
-	if array == nil then
-		if default ~= nil then
-			self:appendArray(default)
-		else
-			self:append(0)
-		end
-	else
-		self:append(#array)
-		for i = 1, #array do
-			self:append(array[i])
-		end
 	end
 end
 

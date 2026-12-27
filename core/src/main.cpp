@@ -1,10 +1,7 @@
-#include <concepts>
 #include <cstdint>
 #include <cstdio>
 #include <glslang/Public/ShaderLang.h>
 #include <iostream>
-#include <thread>
-#include <utility>
 #include <vector>
 #include "Config.hpp"
 #include "ShaderCompiler.hpp"
