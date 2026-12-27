@@ -93,7 +93,7 @@ std::vector<ShaderCompiler::Diagnostic> parseDiagnostics(const std::string &log)
     // This will fail to match on a file path that contains a colon. I don't actually care though ¯\_(ツ)_/¯
     static const std::regex MATCHER{PREFIX_MATCHER_STRING + R"/(: ([^:]+):(\d+):(\d+): (.+)$)/"};
     static constexpr uint32_t SEVERITY_GROUP_INDEX = 1;
-    // static constexpr uint32_t FILENAME_GROUP_INDEX = 2;
+    static constexpr uint32_t FILENAME_GROUP_INDEX = 2;
     static constexpr uint32_t LINE_GROUP_INDEX = 3;
     static constexpr uint32_t COLUMN_GROUP_INDEX = 4;
     static constexpr uint32_t MESSAGE_GROUP_INDEX = 5;
@@ -135,6 +135,7 @@ std::vector<ShaderCompiler::Diagnostic> parseDiagnostics(const std::string &log)
                 severity = ShaderCompiler::Diagnostic::Severity::ERROR;
             }
             diagnostics.emplace_back(capturingGroups.str(MESSAGE_GROUP_INDEX),
+                                     capturingGroups.str(FILENAME_GROUP_INDEX),
                                      lineNumber.value() - 1,
                                      col.value() - 1,
                                      severity);

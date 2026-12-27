@@ -127,6 +127,11 @@ int main()
                 write<uint64_t>(diagnostics.size());
                 for (const ShaderCompiler::Diagnostic &diagnostic: diagnostics)
                 {
+                    if (diagnostic.filename != fileName)
+                    {
+                        // TODO: Put diagnostics from includes on their line instead of ignoring them
+                        continue;
+                    }
                     write<std::string>(diagnostic.message);
                     write<uint64_t>(diagnostic.line);
                     write<uint64_t>(diagnostic.column);

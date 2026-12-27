@@ -42,6 +42,7 @@ class ShaderCompiler
                 };
 
                 std::string message;
+                std::string filename;
                 uint64_t line;
                 uint64_t column;
                 Severity severity;
