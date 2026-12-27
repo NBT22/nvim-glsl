@@ -151,7 +151,9 @@ local function getOptionsAsBinary()
 
 	binaryStream:append(default("relative_include_dirs"))
 	binaryStream:append(default("system_include_dirs"))
-	binaryStream:append(default("defines"))
+	local defines = default("defines")
+	defines[#defines + 1] = "__NVIM__"
+	binaryStream:append(defines)
 	binaryStream:append(default("implicit_extensions"))
 	binaryStream:append(default("preamble"))
 
