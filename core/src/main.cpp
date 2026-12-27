@@ -1,5 +1,6 @@
 #include <cstdint>
 #include <cstdio>
+#include <format>
 #include <glslang/Public/ShaderLang.h>
 #include <iostream>
 #include <unordered_map>
@@ -113,20 +114,16 @@ inline void handleLintRequest()
     std::vector<ShaderCompiler::Diagnostic> diagnostics = shaderCompilersByFile.at(filename).compileStage(sourceCode,
                                                                                                           filename);
     // TODO: Put diagnostics from includes on their line instead of ignoring them
-    std::erase_if(diagnostics, [&filename](const ShaderCompiler::Diagnostic &diagnostic) -> bool {
-        return diagnostic.filename != filename;
-    });
+    // std::erase_if(diagnostics, [&filename](const ShaderCompiler::Diagnostic &diagnostic) -> bool {
+    //     return diagnostic.filename != filename;
+    // });
     write<MessageType>(MessageType::LINT_SUCCESS);
     write<uint64_t>(bufferNumber);
 
     write<uint64_t>(diagnostics.size());
     for (const ShaderCompiler::Diagnostic &diagnostic: diagnostics)
     {
-        if (diagnostic.filename != filename)
-        {
-            continue;
-        }
-        write<std::string>(diagnostic.message);
+        write<std::string>(std::format("({}): {}", diagnostic.filename, diagnostic.message));
         write<uint64_t>(diagnostic.line);
         write<uint64_t>(diagnostic.column);
         write<ShaderCompiler::Diagnostic::Severity>(diagnostic.severity);

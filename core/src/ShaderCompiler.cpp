@@ -1,5 +1,7 @@
+#include <algorithm>
 #include <charconv>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <glslang/MachineIndependent/Versions.h>
 #include <glslang/Public/ResourceLimits.h>
@@ -7,71 +9,96 @@
 #include <iostream>
 #include <list>
 #include <optional>
+#include <ranges>
 #include <regex>
 #include <SPIRV/GlslangToSpv.h>
+#include <unordered_set>
 #include "ShaderCompiler.hpp"
 
 namespace
 {
-EShLanguage filenameToLanguage(const std::string &filename)
+const char *languageToString(const EShLanguage shaderStage)
 {
-    if (filename.ends_with(".vert"))
+    switch (shaderStage)
     {
-        return EShLangVertex;
+        case EShLangVertex:
+            return "vert";
+        case EShLangTessControl:
+            return "tesc";
+        case EShLangTessEvaluation:
+            return "tese";
+        case EShLangGeometry:
+            return "geom";
+        case EShLangFragment:
+            return "frag";
+        case EShLangCompute:
+            return "comp";
+        case EShLangRayGen:
+            return "rgen";
+        case EShLangIntersect:
+            return "rint";
+        case EShLangAnyHit:
+            return "rahit";
+        case EShLangClosestHit:
+            return "rchit";
+        case EShLangMiss:
+            return "rmiss";
+        case EShLangCallable:
+            return "rcall";
+        case EShLangTask:
+            return "task";
+        case EShLangMesh:
+            return "mesh";
+        default:
+            return "[INVALID STADER STAGE]";
     }
-    if (filename.ends_with(".tesc"))
+}
+EShLanguage stringToLanguage(const std::string &str)
+{
+    static constexpr std::array SHADER_STAGES = {
+        EShLangVertex,
+        EShLangTessControl,
+        EShLangTessEvaluation,
+        EShLangGeometry,
+        EShLangFragment,
+        EShLangCompute,
+        EShLangRayGen,
+        EShLangIntersect,
+        EShLangAnyHit,
+        EShLangClosestHit,
+        EShLangMiss,
+        EShLangCallable,
+        EShLangTask,
+        EShLangMesh,
+    };
+    if (str != languageToString(EShLangCount))
     {
-        return EShLangTessControl;
-    }
-    if (filename.ends_with(".tese"))
-    {
-        return EShLangTessEvaluation;
-    }
-    if (filename.ends_with(".geom"))
-    {
-        return EShLangGeometry;
-    }
-    if (filename.ends_with(".frag"))
-    {
-        return EShLangFragment;
-    }
-    if (filename.ends_with(".comp"))
-    {
-        return EShLangCompute;
-    }
-    if (filename.ends_with(".rgen"))
-    {
-        return EShLangRayGen;
-    }
-    if (filename.ends_with(".rint"))
-    {
-        return EShLangIntersect;
-    }
-    if (filename.ends_with(".rahit"))
-    {
-        return EShLangAnyHit;
-    }
-    if (filename.ends_with(".rchit"))
-    {
-        return EShLangClosestHit;
-    }
-    if (filename.ends_with(".rmiss"))
-    {
-        return EShLangMiss;
-    }
-    if (filename.ends_with(".rcall"))
-    {
-        return EShLangCallable;
-    }
-    if (filename.ends_with(".task"))
-    {
-        return EShLangTask;
-    }
-    if (filename.ends_with(".mesh"))
-    {
-        return EShLangMesh;
+        for (EShLanguage shaderStage: SHADER_STAGES)
+        {
+            if (str == languageToString(shaderStage))
+            {
+                return shaderStage;
+            }
+        }
     }
     return EShLangCount;
+}
+EShLanguage filenameToLanguage(const std::string &filename)
+{
+    size_t pos = filename.find_last_of('.');
+    if (pos == std::string::npos)
+    {
+        return EShLangCount;
+    }
+    return stringToLanguage(filename.substr(pos + 1));
+}
+
+std::string wrapHeader(const std::string &sourceCode)
+{
+    static const std::regex ENTRYPOINT_MATCHER{R"/(void\s+main\s*\(\s*\))/"};
+    return std::format("#version 460\n{}\n{}\n",
+                       sourceCode,
+                       std::regex_search(sourceCode, ENTRYPOINT_MATCHER) ? "" : "void main() {}");
 }
 
 std::optional<uint64_t> stringToUint64(std::string str)
@@ -134,11 +161,15 @@ std::vector<ShaderCompiler::Diagnostic> parseDiagnostics(const std::string &log)
             {
                 severity = ShaderCompiler::Diagnostic::Severity::ERROR;
             }
-            diagnostics.emplace_back(capturingGroups.str(MESSAGE_GROUP_INDEX),
-                                     capturingGroups.str(FILENAME_GROUP_INDEX),
-                                     lineNumber.value() - 1,
-                                     col.value() - 1,
-                                     severity);
+            const std::string message = capturingGroups.str(MESSAGE_GROUP_INDEX);
+            if (message != "'#pragma once' : not implemented ") // Suppress since I don't care
+            {
+                diagnostics.emplace_back(message,
+                                         capturingGroups.str(FILENAME_GROUP_INDEX),
+                                         lineNumber.value() - 1,
+                                         col.value() - 1,
+                                         severity);
+            }
         }
     }
     return diagnostics;
@@ -207,8 +238,55 @@ ShaderCompiler::ShaderCompiler(Config config): config_(std::move(config)), inclu
 std::vector<ShaderCompiler::Diagnostic> ShaderCompiler::compileStage(const std::string &sourceCode,
                                                                      const std::string &filename)
 {
+    static const std::regex PRAGMA_ONCE_MATCHER{R"/(^\s*#\s*pragma\s+once.*$)/"};
+
     const EShLanguage shaderStage = filenameToLanguage(filename);
     if (shaderStage == EShLangCount)
+    {
+        std::istringstream lines(sourceCode);
+        for (std::string line; std::getline(lines, line);)
+        {
+            if (line == "#pragma once" || std::regex_match(line, PRAGMA_ONCE_MATCHER))
+            {
+                return compileHeader_(sourceCode, filename);
+            }
+        }
+        return {
+            Diagnostic{
+                .message = "Unable to determine shader stage from file extension!",
+                .filename = filename,
+                .line = 0,
+                .column = 0,
+                .severity = Diagnostic::Severity::ERROR,
+            },
+        };
+    }
+    return compile_(sourceCode, filename, shaderStage);
+}
+
+std::vector<ShaderCompiler::Diagnostic> ShaderCompiler::compileHeader_(const std::string &sourceCode,
+                                                                       const std::string &filename)
+{
+    std::unordered_set<EShLanguage> stages;
+    std::istringstream lines(sourceCode);
+    for (std::string line; std::getline(lines, line);)
+    {
+        static const std::regex SOURCE_TYPES_MATCHER{R"/(^\s*#\s*pragma\s+nvim_glsl\s+source_types\(([^()/]+)\).*$)/"};
+        std::smatch capturingGroups;
+        if (std::regex_match(line, capturingGroups, SOURCE_TYPES_MATCHER))
+        {
+            for (std::ranges::subrange<std::string::const_iterator> part:
+                 std::views::split(capturingGroups.str(1), ','))
+            {
+                const EShLanguage shaderStage = stringToLanguage(std::string{part.begin(), part.end()});
+                if (shaderStage != EShLangCount)
+                {
+                    stages.emplace(shaderStage);
+                }
+            }
+        }
+    }
+    if (stages.empty())
     {
         return {
             Diagnostic{
@@ -220,6 +298,30 @@ std::vector<ShaderCompiler::Diagnostic> ShaderCompiler::compileStage(const std::
             },
         };
     }
+    const size_t sourceLineCount = std::ranges::count(sourceCode, '\n');
+    const std::string wrappedCode = wrapHeader(sourceCode);
+    std::vector<ShaderCompiler::Diagnostic> diagnostics;
+    for (const EShLanguage shaderStage: stages)
+    {
+        std::vector<ShaderCompiler::Diagnostic> stageDiagnostics = compile_(wrappedCode, filename, shaderStage);
+        for (ShaderCompiler::Diagnostic &diagnostic: stageDiagnostics)
+        {
+            diagnostic.line--; // We insert the `#version 460` before the shader
+            if (diagnostic.line > sourceLineCount)
+            {
+                diagnostic.line = 0;
+                diagnostic.column = 0;
+            }
+        }
+        diagnostics.insert(diagnostics.end(), stageDiagnostics.begin(), stageDiagnostics.end());
+    }
+    return diagnostics;
+}
+
+std::vector<ShaderCompiler::Diagnostic> ShaderCompiler::compile_(const std::string &sourceCode,
+                                                                 const std::string &filename,
+                                                                 const EShLanguage shaderStage)
+{
     glslang::TShader shader(shaderStage);
     const int sourceCodeLength = static_cast<int>(sourceCode.length());
     const char *sourceCodeStr = sourceCode.c_str();

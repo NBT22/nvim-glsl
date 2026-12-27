@@ -53,6 +53,11 @@ class ShaderCompiler
         [[nodiscard]] std::vector<Diagnostic> compileStage(const std::string &sourceCode, const std::string &filename);
 
     private:
+        [[nodiscard]] std::vector<Diagnostic> compileHeader_(const std::string &sourceCode,
+                                                             const std::string &filename);
+        [[nodiscard]] std::vector<Diagnostic> compile_(const std::string &sourceCode,
+                                                       const std::string &filename,
+                                                       EShLanguage shaderStage);
         Config config_;
         GlslIncluder includer_;
 };
