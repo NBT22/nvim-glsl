@@ -41,6 +41,9 @@ local DEFAULT_OPTIONS = {
 	},
 }
 
+--- @type Options?
+local globalOptions = nil
+
 --- Finds the nearest project config file to the given buffer and returns the contents
 --- @param buf integer The index of the buffer to find the config for
 --- @return Options
@@ -110,13 +113,8 @@ local function getProjectConfig(buf)
 	return options
 end
 
---- @param options? Options
-local function getOptionsAsBinary(options)
+local function getOptionsAsBinary()
 	local binaryStream = BinaryStream.new()
-
-	if options == nil then
-		return getOptionsAsBinary(DEFAULT_OPTIONS)
-	end
 
 	local projectOptions = getProjectConfig(0)
 
@@ -125,22 +123,24 @@ local function getOptionsAsBinary(options)
 		if projectOptions ~= nil and projectOptions[field] ~= nil then
 			return projectOptions[field]
 		end
-		if options ~= nil and options[field] ~= nil then
-			return options[field]
+		if globalOptions ~= nil and globalOptions[field] ~= nil then
+			return globalOptions[field]
 		end
 		return DEFAULT_OPTIONS[field]
 	end
 
 	binaryStream:append(default("debounce_ms"))
 
+	-- TODO: Clean this up and validate the project options as well
 	if
-		options.target_env ~= nil
+		globalOptions ~= nil
+		and globalOptions.target_env ~= nil
 		and not (
-			options.target_env == "vulkan1.0"
-			or options.target_env == "vulkan1.1"
-			or options.target_env == "vulkan1.2"
-			or options.target_env == "vulkan1.3"
-			or options.target_env == "vulkan1.4"
+			globalOptions.target_env == "vulkan1.0"
+			or globalOptions.target_env == "vulkan1.1"
+			or globalOptions.target_env == "vulkan1.2"
+			or globalOptions.target_env == "vulkan1.3"
+			or globalOptions.target_env == "vulkan1.4"
 		)
 	then
 		-- TODO: Log warning
@@ -164,8 +164,12 @@ local function getOptionsAsBinary(options)
 		then
 			return projectOptions.stage_defines[field]
 		end
-		if options ~= nil and options.stage_defines ~= nil and options.stage_defines[field] ~= nil then
-			return options.stage_defines[field]
+		if
+			globalOptions ~= nil
+			and globalOptions.stage_defines ~= nil
+			and globalOptions.stage_defines[field] ~= nil
+		then
+			return globalOptions.stage_defines[field]
 		end
 		return DEFAULT_OPTIONS.stage_defines[field]
 	end
@@ -215,6 +219,22 @@ function M.deactivate()
 	M.stop()
 end
 
+local function initConfig(buf)
+	if type(buf) ~= "number" then
+		buf = vim.api.nvim_get_current_buf()
+	end
+	if vim.bo[buf].filetype ~= "glsl" then
+		return
+	end
+	local optionsBinaryStream = getOptionsAsBinary()
+	local messageBinaryStream = BinaryStream.new()
+	messageBinaryStream:append(buf)
+	messageBinaryStream:append(vim.api.nvim_buf_get_name(buf))
+	messageBinaryStream:append(optionsBinaryStream:str())
+	coreProcess:write(string.char(MessageType.CONFIG_REQUEST))
+	coreProcess:write(messageBinaryStream:str())
+end
+
 local function lint(buf)
 	if type(buf) ~= "number" then
 		buf = vim.api.nvim_get_current_buf()
@@ -233,7 +253,7 @@ end
 --- @param opts? Options See `:help nvim-glsl-config` for documentation
 function M.setup(opts)
 	M.stop()
-	local optionsBinaryStream = getOptionsAsBinary(opts)
+	globalOptions = opts
 	coreProcess = vim.system(vim.api.nvim_get_runtime_file("core/build/nvim-glsl-core", false), {
 		stdin = true,
 		-- TODO: There is a very real issue here with the fact that I assume this function is called exactly once per message
@@ -245,8 +265,11 @@ function M.setup(opts)
 					if messageType == MessageType.CONFIG_FAILED then
 						-- TODO: How did you do this...
 					elseif messageType == MessageType.CONFIG_SUCCESS then
-						-- Uhhh idk I don't really need to know this I only need to know if it failed
+						lint(binaryStream:readNumber())
 					elseif messageType == MessageType.LINT_FAILED then
+						local buf = binaryStream:readNumber()
+						initConfig(buf)
+					elseif messageType == MessageType.LINT_SUCCESS then
 						local buf = binaryStream:readNumber()
 						local diagnostics = {} --- @type vim.Diagnostic.Set[]
 						for _ = binaryStream:readNumber(), 1, -1 do
@@ -263,10 +286,6 @@ function M.setup(opts)
 							}
 						end
 						vim.diagnostic.set(namespace, buf, diagnostics)
-					elseif messageType == MessageType.LINT_SUCCESS then
-						local buf = binaryStream:readNumber()
-						print(binaryStream:readString())
-						vim.diagnostic.reset(namespace, buf)
 					else
 						print("Unhandled message type " .. messageType)
 					end
@@ -274,10 +293,6 @@ function M.setup(opts)
 			end
 		end,
 	})
-
-	coreProcess:write(string.char(MessageType.CONFIG_REQUEST))
-	coreProcess:write(optionsBinaryStream:lengthStr())
-	coreProcess:write(optionsBinaryStream:str())
 
 	local group = vim.api.nvim_create_augroup("nvim-glsl", { clear = true })
 	vim.api.nvim_create_autocmd(

@@ -1,3 +1,4 @@
+#include <compare>
 #include <cstdint>
 #include <optional>
 #include <sstream>
@@ -122,6 +123,28 @@ Config::Config(const void *binary): debounce_(read<uint64_t>(binary))
     createStagePreamble(EShLangCallable);
     createStagePreamble(EShLangTask);
     createStagePreamble(EShLangMesh);
+}
+
+bool Config::operator==(const Config &other) const
+{
+    return this == &other || (this->valid_ == other.valid_ &&
+                              this->debounce_ == other.debounce_ &&
+                              this->version_ == other.version_ &&
+                              this->relativeIncludeDirs_ == other.relativeIncludeDirs_ &&
+                              this->systemIncludeDirs_ == other.systemIncludeDirs_ &&
+                              this->stagePreambles_ == other.stagePreambles_);
+}
+std::strong_ordering Config::operator<=>(const Config &other) const
+{
+    if (*this == other)
+    {
+        return std::strong_ordering::equal;
+    }
+    if (std::hash<Config>{}(*this) < std::hash<Config>{}(other))
+    {
+        return std::strong_ordering::less;
+    }
+    return std::strong_ordering::greater;
 }
 
 bool Config::valid() const

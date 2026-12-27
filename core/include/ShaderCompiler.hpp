@@ -50,7 +50,7 @@ class ShaderCompiler
 
         explicit ShaderCompiler(Config config);
 
-        [[nodiscard]] std::vector<Diagnostic> compileStage(const std::string &sourceCode, const std::string &fileName);
+        [[nodiscard]] std::vector<Diagnostic> compileStage(const std::string &sourceCode, const std::string &filename);
 
     private:
         Config config_;

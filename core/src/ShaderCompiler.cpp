@@ -13,61 +13,61 @@
 
 namespace
 {
-EShLanguage fileNameToLanguage(const std::string &fileName)
+EShLanguage filenameToLanguage(const std::string &filename)
 {
-    if (fileName.ends_with(".vert"))
+    if (filename.ends_with(".vert"))
     {
         return EShLangVertex;
     }
-    if (fileName.ends_with(".tesc"))
+    if (filename.ends_with(".tesc"))
     {
         return EShLangTessControl;
     }
-    if (fileName.ends_with(".tese"))
+    if (filename.ends_with(".tese"))
     {
         return EShLangTessEvaluation;
     }
-    if (fileName.ends_with(".geom"))
+    if (filename.ends_with(".geom"))
     {
         return EShLangGeometry;
     }
-    if (fileName.ends_with(".frag"))
+    if (filename.ends_with(".frag"))
     {
         return EShLangFragment;
     }
-    if (fileName.ends_with(".comp"))
+    if (filename.ends_with(".comp"))
     {
         return EShLangCompute;
     }
-    if (fileName.ends_with(".rgen"))
+    if (filename.ends_with(".rgen"))
     {
         return EShLangRayGen;
     }
-    if (fileName.ends_with(".rint"))
+    if (filename.ends_with(".rint"))
     {
         return EShLangIntersect;
     }
-    if (fileName.ends_with(".rahit"))
+    if (filename.ends_with(".rahit"))
     {
         return EShLangAnyHit;
     }
-    if (fileName.ends_with(".rchit"))
+    if (filename.ends_with(".rchit"))
     {
         return EShLangClosestHit;
     }
-    if (fileName.ends_with(".rmiss"))
+    if (filename.ends_with(".rmiss"))
     {
         return EShLangMiss;
     }
-    if (fileName.ends_with(".rcall"))
+    if (filename.ends_with(".rcall"))
     {
         return EShLangCallable;
     }
-    if (fileName.ends_with(".task"))
+    if (filename.ends_with(".task"))
     {
         return EShLangTask;
     }
-    if (fileName.ends_with(".mesh"))
+    if (filename.ends_with(".mesh"))
     {
         return EShLangMesh;
     }
@@ -205,14 +205,15 @@ void ShaderCompiler::GlslIncluder::releaseInclude(IncludeResult *data)
 ShaderCompiler::ShaderCompiler(Config config): config_(std::move(config)), includer_(config_) {}
 
 std::vector<ShaderCompiler::Diagnostic> ShaderCompiler::compileStage(const std::string &sourceCode,
-                                                                     const std::string &fileName)
+                                                                     const std::string &filename)
 {
-    const EShLanguage shaderStage = fileNameToLanguage(fileName);
+    const EShLanguage shaderStage = filenameToLanguage(filename);
     if (shaderStage == EShLangCount)
     {
         return {
             Diagnostic{
                 .message = "Unable to determine shader stage from file extension!",
+                .filename = filename,
                 .line = 0,
                 .column = 0,
                 .severity = Diagnostic::Severity::ERROR,
@@ -222,8 +223,8 @@ std::vector<ShaderCompiler::Diagnostic> ShaderCompiler::compileStage(const std::
     glslang::TShader shader(shaderStage);
     const int sourceCodeLength = static_cast<int>(sourceCode.length());
     const char *sourceCodeStr = sourceCode.c_str();
-    const char *sourceFileName = fileName.c_str();
-    shader.setStringsWithLengthsAndNames(&sourceCodeStr, &sourceCodeLength, &sourceFileName, 1);
+    const char *sourceFilename = filename.c_str();
+    shader.setStringsWithLengthsAndNames(&sourceCodeStr, &sourceCodeLength, &sourceFilename, 1);
     static constexpr int GL_KHR_VULKAN_GLSL_SPEC_VERSION = 100;
     shader.setEnvInput(glslang::EShSourceGlsl, shaderStage, glslang::EShClientVulkan, GL_KHR_VULKAN_GLSL_SPEC_VERSION);
     shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_2);
