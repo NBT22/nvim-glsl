@@ -150,9 +150,9 @@ glslang::TShader::Includer::IncludeResult *ShaderCompiler::GlslIncluder::include
 {
     for (const std::string &dir: config_.systemIncludeDirs())
     {
-        if (std::filesystem::is_regular_file(dir + requestedFile))
+        if (std::filesystem::is_regular_file(dir + "/" + requestedFile))
         {
-            std::ifstream header(std::filesystem::path(dir + requestedFile).c_str());
+            std::ifstream header(std::filesystem::path(dir + "/" + requestedFile).c_str());
             std::stringstream headerSourceBuffer;
             headerSourceBuffer << header.rdbuf();
             const std::scoped_lock lock{mutex_};
@@ -170,9 +170,9 @@ glslang::TShader::Includer::IncludeResult *ShaderCompiler::GlslIncluder::include
 {
     for (const std::string &dir: config_.relativeIncludeDirs())
     {
-        if (std::filesystem::is_regular_file(dir + requestedFile))
+        if (std::filesystem::is_regular_file(dir + "/" + requestedFile))
         {
-            std::ifstream header(std::filesystem::path(dir + requestedFile).c_str());
+            std::ifstream header(std::filesystem::path(dir + "/" + requestedFile).c_str());
             std::stringstream headerSourceBuffer;
             headerSourceBuffer << header.rdbuf();
             const std::scoped_lock lock{mutex_};
