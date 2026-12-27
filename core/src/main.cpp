@@ -111,6 +111,7 @@ int main()
                 std::cout.flush();
                 break;
             case MessageType::LINT_REQUEST:
+                const uint64_t bufferNumber = read<uint64_t>();
                 const std::string fileName = read<std::string>();
                 const std::string sourceCode = read<std::string>();
 
@@ -119,11 +120,13 @@ int main()
                 if (diagnostics.empty())
                 {
                     write<MessageType>(MessageType::LINT_SUCCESS);
+                    write<uint64_t>(bufferNumber);
                     write<std::string>("Linting successful!! :3");
                     std::cout.flush();
                     break;
                 }
                 write<MessageType>(MessageType::LINT_FAILED);
+                write<uint64_t>(bufferNumber);
                 write<uint64_t>(diagnostics.size());
                 for (const ShaderCompiler::Diagnostic &diagnostic: diagnostics)
                 {

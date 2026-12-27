@@ -122,12 +122,28 @@ function M.deactivate()
 	M.stop()
 end
 
+local function lint(buf)
+	if type(buf) ~= "number" then
+		buf = vim.api.nvim_get_current_buf()
+	end
+	if vim.bo[buf].filetype ~= "glsl" then
+		return
+	end
+	coreProcess:write(string.char(MessageType.LINT_REQUEST))
+	local bufferBinaryStream = BinaryStream.new()
+	bufferBinaryStream:append(buf)
+	bufferBinaryStream:append(vim.api.nvim_buf_get_name(buf))
+	bufferBinaryStream:append(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"))
+	coreProcess:write(bufferBinaryStream:str())
+end
+
 --- @param opts? Options See `:help nvim-glsl-config` for documentation
 function M.setup(opts)
 	M.stop()
 	local optionsBinaryStream = getOptionsAsBinary(opts)
 	coreProcess = vim.system(vim.api.nvim_get_runtime_file("core/build/nvim-glsl-core", false), {
 		stdin = true,
+		-- TODO: There is a very real issue here with the fact that I assume this function is called exactly once per message
 		stdout = function(_, data)
 			if data ~= nil then
 				vim.schedule(function()
@@ -138,6 +154,7 @@ function M.setup(opts)
 					elseif messageType == MessageType.CONFIG_SUCCESS then
 						-- Uhhh idk I don't really need to know this I only need to know if it failed
 					elseif messageType == MessageType.LINT_FAILED then
+						local buf = binaryStream:readNumber()
 						local diagnostics = {} --- @type vim.Diagnostic.Set[]
 						for _ = binaryStream:readNumber(), 1, -1 do
 							local msg = binaryStream:readString()
@@ -152,10 +169,11 @@ function M.setup(opts)
 								source = "glslang",
 							}
 						end
-						vim.diagnostic.set(namespace, 0, diagnostics)
+						vim.diagnostic.set(namespace, buf, diagnostics)
 					elseif messageType == MessageType.LINT_SUCCESS then
+						local buf = binaryStream:readNumber()
 						print(binaryStream:readString())
-						vim.diagnostic.reset(namespace, 0)
+						vim.diagnostic.reset(namespace, buf)
 					else
 						print("Unhandled message type " .. messageType)
 					end
@@ -168,12 +186,20 @@ function M.setup(opts)
 	coreProcess:write(optionsBinaryStream:lengthStr())
 	coreProcess:write(optionsBinaryStream:str())
 
+	local group = vim.api.nvim_create_augroup("nvim-glsl", { clear = true })
+	vim.api.nvim_create_autocmd(
+		{ "TextChanged", "TextChangedI", "TextChangedP", "InsertLeave", "BufEnter", "BufWritePost" },
+		{
+			group = group,
+			callback = function(event)
+				if vim.bo[event.buf].filetype == "glsl" then
+					lint(event.buf)
+				end
+			end,
+		}
+	)
 	vim.api.nvim_create_user_command("GlslLint", function()
-		coreProcess:write(string.char(MessageType.LINT_REQUEST))
-		local bufferBinaryStream = BinaryStream.new()
-		bufferBinaryStream:append(vim.api.nvim_buf_get_name(0))
-		bufferBinaryStream:append(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"))
-		coreProcess:write(bufferBinaryStream:str())
+		lint(vim.api.nvim_get_current_buf())
 	end, { desc = "Check the current shader with glslang now" })
 end
 
