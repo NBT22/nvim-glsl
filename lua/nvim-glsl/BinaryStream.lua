@@ -40,7 +40,7 @@ end
 --- @param num integer The number of bytes to read
 --- @return string
 function BinaryStream:readRaw(num)
-	local data = self.data:sub(self.pos, self.pos + num)
+	local data = self.data:sub(self.pos, self.pos + num - 1)
 	self.pos = self.pos + num
 	return data
 end
