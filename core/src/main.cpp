@@ -114,16 +114,24 @@ int main()
                 const std::string fileName = read<std::string>();
                 const std::string sourceCode = read<std::string>();
 
-                std::string log;
-                if (!shaderCompiler.compileStage(sourceCode, fileName, log))
+                const std::vector<ShaderCompiler::Diagnostic> diagnostics = shaderCompiler.compileStage(sourceCode,
+                                                                                                        fileName);
+                if (diagnostics.empty())
                 {
-                    write<MessageType>(MessageType::LINT_FAILED);
-                    write<std::string>(log);
+                    write<MessageType>(MessageType::LINT_SUCCESS);
+                    write<std::string>("Linting successful!! :3");
                     std::cout.flush();
                     break;
                 }
-                write<MessageType>(MessageType::LINT_SUCCESS);
-                write<std::string>("Linting successful!! :3");
+                write<MessageType>(MessageType::LINT_FAILED);
+                write<uint64_t>(diagnostics.size());
+                for (const ShaderCompiler::Diagnostic &diagnostic: diagnostics)
+                {
+                    write<std::string>(diagnostic.message);
+                    write<uint64_t>(diagnostic.line);
+                    write<uint64_t>(diagnostic.column);
+                    write<ShaderCompiler::Diagnostic::Severity>(diagnostic.severity);
+                }
                 std::cout.flush();
                 break;
         }

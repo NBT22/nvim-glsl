@@ -1,3 +1,4 @@
+#include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <glslang/MachineIndependent/Versions.h>
@@ -5,6 +6,8 @@
 #include <glslang/Public/ShaderLang.h>
 #include <iostream>
 #include <list>
+#include <optional>
+#include <regex>
 #include <SPIRV/GlslangToSpv.h>
 #include "ShaderCompiler.hpp"
 
@@ -70,6 +73,75 @@ EShLanguage fileNameToLanguage(const std::string &fileName)
     }
     return EShLangCount;
 }
+
+std::optional<uint64_t> stringToUint64(std::string str)
+{
+    uint64_t value = 0;
+    const char *end = str.data() + str.size();
+    std::from_chars_result result = std::from_chars(str.c_str(), end, value);
+    if (result.ec == std::errc{} && result.ptr == end)
+    {
+        return value;
+    }
+    return std::nullopt;
+}
+
+std::vector<ShaderCompiler::Diagnostic> parseDiagnostics(const std::string &log)
+{
+    static const std::string PREFIX_MATCHER_STRING = "^(ERROR|WARNING|INTERNAL ERROR|UNIMPLEMENTED|NOTE|UNKNOWN ERROR)";
+    static const std::regex PREFIX_MATCHER{PREFIX_MATCHER_STRING};
+    // This will fail to match on a file path that contains a colon. I don't actually care though ¯\_(ツ)_/¯
+    static const std::regex MATCHER{PREFIX_MATCHER_STRING + R"/(: ([^:]+):(\d+):(\d+): (.+)$)/"};
+    static constexpr uint32_t SEVERITY_GROUP_INDEX = 1;
+    // static constexpr uint32_t FILENAME_GROUP_INDEX = 2;
+    static constexpr uint32_t LINE_GROUP_INDEX = 3;
+    static constexpr uint32_t COLUMN_GROUP_INDEX = 4;
+    static constexpr uint32_t MESSAGE_GROUP_INDEX = 5;
+    std::vector<ShaderCompiler::Diagnostic> diagnostics;
+    std::istringstream lines(log);
+    for (std::string line; std::getline(lines, line);)
+    {
+        if (line.empty())
+        {
+            continue;
+        }
+        if (!std::regex_search(line, PREFIX_MATCHER))
+        {
+            if (diagnostics.empty())
+            {
+                continue;
+            }
+            diagnostics.back().message += line;
+        }
+        std::smatch capturingGroups;
+        if (std::regex_search(line, capturingGroups, MATCHER))
+        {
+            std::optional<uint64_t> lineNumber = stringToUint64(capturingGroups.str(LINE_GROUP_INDEX));
+            std::optional<uint64_t> col = stringToUint64(capturingGroups.str(COLUMN_GROUP_INDEX));
+            if (!lineNumber.has_value() || !col.has_value())
+            {
+                continue;
+            }
+            const std::string &severityString = capturingGroups.str(SEVERITY_GROUP_INDEX);
+            ShaderCompiler::Diagnostic::Severity severity = ShaderCompiler::Diagnostic::Severity::ERROR;
+            if (severityString == "WARNING")
+            {
+                severity = ShaderCompiler::Diagnostic::Severity::WARN;
+            } else if (severityString == "NOTE")
+            {
+                severity = ShaderCompiler::Diagnostic::Severity::INFO;
+            } else
+            {
+                severity = ShaderCompiler::Diagnostic::Severity::ERROR;
+            }
+            diagnostics.emplace_back(capturingGroups.str(MESSAGE_GROUP_INDEX),
+                                     lineNumber.value() - 1,
+                                     col.value() - 1,
+                                     severity);
+        }
+    }
+    return diagnostics;
+}
 } // namespace
 
 glslang::TShader::Includer::IncludeResult *ShaderCompiler::GlslIncluder::includeSystem(const char *requestedFile,
@@ -131,16 +203,23 @@ void ShaderCompiler::GlslIncluder::releaseInclude(IncludeResult *data)
 
 ShaderCompiler::ShaderCompiler(Config config): config_(std::move(config)), includer_(config_) {}
 
-bool ShaderCompiler::compileStage(const std::string &sourceCode, const std::string &fileName, std::string &log)
+std::vector<ShaderCompiler::Diagnostic> ShaderCompiler::compileStage(const std::string &sourceCode,
+                                                                     const std::string &fileName)
 {
     const EShLanguage shaderStage = fileNameToLanguage(fileName);
     if (shaderStage == EShLangCount)
     {
-        log = "Unable to determine shader stage from file extension!";
-        return false;
+        return {
+            Diagnostic{
+                .message = "Unable to determine shader stage from file extension!",
+                .line = 0,
+                .column = 0,
+                .severity = Diagnostic::Severity::ERROR,
+            },
+        };
     }
     glslang::TShader shader(shaderStage);
-    const int sourceCodeLength = sourceCode.length();
+    const int sourceCodeLength = static_cast<int>(sourceCode.length());
     const char *sourceCodeStr = sourceCode.c_str();
     const char *sourceFileName = fileName.c_str();
     shader.setStringsWithLengthsAndNames(&sourceCodeStr, &sourceCodeLength, &sourceFileName, 1);
@@ -151,22 +230,18 @@ bool ShaderCompiler::compileStage(const std::string &sourceCode, const std::stri
     shader.setEnhancedMsgs();
     shader.setPreamble(config_.stagePreamble(shaderStage).c_str());
 
-    static constexpr EShMessages MESSAGES = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules);
+    static constexpr EShMessages MESSAGES = static_cast<EShMessages>(EShMsgSpvRules |
+                                                                     EShMsgVulkanRules |
+                                                                     EShMsgDisplayErrorColumn);
     static constexpr int DEFAULT_GLSL_VERSION = 460;
     if (!shader.parse(GetDefaultResources(), DEFAULT_GLSL_VERSION, false, MESSAGES, includer_))
     {
-        log = std::string{"GLSL Parsing Failed:\n"} + shader.getInfoLog();
-        return false;
+        return parseDiagnostics(shader.getInfoLog());
     }
 
     glslang::TProgram program;
     program.addShader(&shader);
+    (void)program.link(MESSAGES); // We'll parse the log either way so it doesn't matter what messages we get here
 
-    if (!program.link(MESSAGES))
-    {
-        log = std::string{"GLSL Linking Failed:\n"} + shader.getInfoLog();
-        return false;
-    }
-
-    return true;
+    return parseDiagnostics(shader.getInfoLog());
 }

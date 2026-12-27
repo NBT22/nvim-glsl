@@ -1,6 +1,7 @@
 local M = {}
 
 local BinaryStream = require("nvim-glsl.BinaryStream")
+local namespace = vim.api.nvim_create_namespace("nvim-glsl")
 
 --- The configuration options
 --- @class Options
@@ -127,7 +128,7 @@ function M.setup(opts)
 	local optionsBinaryStream = getOptionsAsBinary(opts)
 	coreProcess = vim.system(vim.api.nvim_get_runtime_file("core/build/nvim-glsl-core", false), {
 		stdin = true,
-		stdout = function(err, data)
+		stdout = function(_, data)
 			if data ~= nil then
 				vim.schedule(function()
 					local binaryStream = BinaryStream.new(data)
@@ -137,10 +138,24 @@ function M.setup(opts)
 					elseif messageType == MessageType.CONFIG_SUCCESS then
 						-- Uhhh idk I don't really need to know this I only need to know if it failed
 					elseif messageType == MessageType.LINT_FAILED then
-						print(binaryStream:readString())
-						-- TODO: Lint failed :(
+						local diagnostics = {} --- @type vim.Diagnostic.Set[]
+						for _ = binaryStream:readNumber(), 1, -1 do
+							local msg = binaryStream:readString()
+							local line = binaryStream:readNumber()
+							local col = binaryStream:readNumber()
+							local severity = binaryStream:readByte()
+							diagnostics[#diagnostics + 1] = {
+								col = col,
+								lnum = line,
+								message = msg,
+								severity = severity,
+								source = "glslang",
+							}
+						end
+						vim.diagnostic.set(namespace, 0, diagnostics)
 					elseif messageType == MessageType.LINT_SUCCESS then
 						print(binaryStream:readString())
+						vim.diagnostic.reset(namespace, 0)
 					else
 						print("Unhandled message type " .. messageType)
 					end

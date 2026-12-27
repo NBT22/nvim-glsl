@@ -30,9 +30,26 @@ class ShaderCompiler
         };
 
     public:
+        struct Diagnostic
+        {
+                /// Must match Lua type @code vim.diagnostic.Severity@endcode
+                enum class Severity : uint8_t
+                {
+                    ERROR = 1,
+                    WARN = 2,
+                    INFO = 3,
+                    HINT = 4,
+                };
+
+                std::string message;
+                uint64_t line;
+                uint64_t column;
+                Severity severity;
+        };
+
         explicit ShaderCompiler(Config config);
 
-        [[nodiscard]] bool compileStage(const std::string &sourceCode, const std::string &fileName, std::string &log);
+        [[nodiscard]] std::vector<Diagnostic> compileStage(const std::string &sourceCode, const std::string &fileName);
 
     private:
         Config config_;
