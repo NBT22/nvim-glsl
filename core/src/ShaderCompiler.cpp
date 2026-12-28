@@ -162,14 +162,11 @@ std::vector<ShaderCompiler::Diagnostic> parseDiagnostics(const std::string &log)
                 severity = ShaderCompiler::Diagnostic::Severity::ERROR;
             }
             const std::string message = capturingGroups.str(MESSAGE_GROUP_INDEX);
-            if (message != "'#pragma once' : not implemented ") // Suppress since I don't care
-            {
-                diagnostics.emplace_back(message,
-                                         capturingGroups.str(FILENAME_GROUP_INDEX),
-                                         lineNumber.value() - 1,
-                                         col.value() - 1,
-                                         severity);
-            }
+            diagnostics.emplace_back(message,
+                                     capturingGroups.str(FILENAME_GROUP_INDEX),
+                                     lineNumber.value() - 1,
+                                     col.value() - 1,
+                                     severity);
         }
     }
     return diagnostics;
@@ -238,28 +235,20 @@ ShaderCompiler::ShaderCompiler(Config config): config_(std::move(config)), inclu
 std::vector<ShaderCompiler::Diagnostic> ShaderCompiler::compileStage(const std::string &sourceCode,
                                                                      const std::string &filename)
 {
-    static const std::regex PRAGMA_ONCE_MATCHER{R"/(^\s*#\s*pragma\s+once.*$)/"};
+    static const std::regex INCLUDE_ONLY_HEADER_MATCHER{R"/(^\s*#\s*pragma\s+nvim_glsl\s+INCLUDE_ONLY_HEADER.*$)/"};
 
     const EShLanguage shaderStage = filenameToLanguage(filename);
     if (shaderStage == EShLangCount)
     {
-        std::istringstream lines(sourceCode);
-        for (std::string line; std::getline(lines, line);)
+        return compileHeader_(sourceCode, filename);
+    }
+    std::istringstream lines(sourceCode);
+    for (std::string line; std::getline(lines, line);)
+    {
+        if (std::regex_match(line, INCLUDE_ONLY_HEADER_MATCHER))
         {
-            if (line == "#pragma once" || std::regex_match(line, PRAGMA_ONCE_MATCHER))
-            {
-                return compileHeader_(sourceCode, filename);
-            }
+            return compileHeader_(sourceCode, filename);
         }
-        return {
-            Diagnostic{
-                .message = "Unable to determine shader stage from file extension!",
-                .filename = filename,
-                .line = 0,
-                .column = 0,
-                .severity = Diagnostic::Severity::ERROR,
-            },
-        };
     }
     return compile_(sourceCode, filename, shaderStage);
 }
