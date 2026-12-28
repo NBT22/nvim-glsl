@@ -1,10 +1,10 @@
 #include <cstdint>
-#include <cstdio>
 #include <format>
 #include <glslang/Public/ShaderLang.h>
 #include <iostream>
 #include <unordered_map>
 #include <vector>
+#include "BinaryStream.hpp"
 #include "Config.hpp"
 #include "ShaderCompiler.hpp"
 
@@ -25,70 +25,19 @@ enum class MessageType : uint8_t
     LINT_FAILED = 7,
 };
 
-template<typename T> T read()
+inline void handleConfigRequest(const BinaryStream &inputStream)
 {
-    std::vector<char> data;
-    data.resize(sizeof(T));
-    std::cin.read(data.data(), sizeof(T));
-    return *reinterpret_cast<T *>(data.data());
-}
-template<> std::string read<std::string>()
-{
-    uint64_t size = read<uint64_t>();
-    std::vector<char> data;
-    data.resize(size + 1);
-    std::cin.read(data.data(), static_cast<int64_t>(size));
-    data.at(size) = '\0';
-    return {data.data(), size};
-}
-template<> std::vector<char> read<std::vector<char>>()
-{
-    uint64_t size = read<uint64_t>();
-    std::vector<char> data;
-    data.resize(size);
-    std::cin.read(data.data(), static_cast<int64_t>(size));
-    return data;
-}
+    BinaryStream outputStream{};
 
-template<typename T> void write(const T *data, uint64_t length)
-{
-    std::cout.write(reinterpret_cast<const char *>(data), length * sizeof(T));
-}
-
-template<typename T> void write(const T &val)
-{
-    write(&val, 1);
-}
-template<> void write<bool>(const bool &val)
-{
-    const uint8_t byte = val ? 1 : 0;
-    write(byte);
-}
-template<> void write<std::string>(const std::string &val)
-{
-    const size_t length = val.length();
-    std::cout.write(reinterpret_cast<const char *>(&length), sizeof(length));
-    write(val.c_str(), val.length());
-}
-template<> void write<std::vector<std::string>>(const std::vector<std::string> &val)
-{
-    write(val.size());
-    for (const std::string &str: val)
-    {
-        write(str);
-    }
-}
-
-inline void handleConfigRequest()
-{
-    const uint64_t bufferNumber = read<uint64_t>();
-    const std::string filename = read<std::string>();
-    std::vector<char> configVector = read<std::vector<char>>();
-    Config config = Config(configVector.data());
+    const uint64_t bufferNumber = inputStream.read<uint64_t>();
+    const std::string filename = inputStream.read<std::string>();
+    inputStream.skip<uint64_t>();
+    Config config = Config(inputStream);
     if (!config.valid())
     {
-        write<MessageType>(MessageType::CONFIG_FAILED);
-        write<uint64_t>(bufferNumber);
+        outputStream.write<MessageType>(MessageType::CONFIG_FAILED);
+        outputStream.write<uint64_t>(bufferNumber);
+        outputStream.flush();
         return;
     }
     if (!shaderCompilersByConfig.contains(config))
@@ -96,38 +45,43 @@ inline void handleConfigRequest()
         shaderCompilersByConfig.emplace(config, config);
     }
     shaderCompilersByFile.emplace(filename, shaderCompilersByConfig.at(config));
-    write<MessageType>(MessageType::CONFIG_SUCCESS);
-    write<uint64_t>(bufferNumber);
+    outputStream.write<MessageType>(MessageType::CONFIG_SUCCESS);
+    outputStream.write<uint64_t>(bufferNumber);
+    outputStream.flush();
 }
-inline void handleLintRequest()
+inline void handleLintRequest(const BinaryStream &inputStream)
 {
-    const uint64_t bufferNumber = read<uint64_t>();
-    const std::string filename = read<std::string>();
-    const std::string sourceCode = read<std::string>();
+    BinaryStream outputStream{};
 
+    const uint64_t bufferNumber = inputStream.read<uint64_t>();
+    const std::string filename = inputStream.read<std::string>();
     if (!shaderCompilersByFile.contains(filename))
     {
-        write<MessageType>(MessageType::LINT_FAILED);
-        write<uint64_t>(bufferNumber);
+        outputStream.write<MessageType>(MessageType::LINT_FAILED);
+        outputStream.write<uint64_t>(bufferNumber);
+        outputStream.flush();
         return;
     }
+    const std::string sourceCode = inputStream.read<std::string>();
+
     std::vector<ShaderCompiler::Diagnostic> diagnostics = shaderCompilersByFile.at(filename).compileStage(sourceCode,
                                                                                                           filename);
     // TODO: Put diagnostics from includes on their line instead of ignoring them
     // std::erase_if(diagnostics, [&filename](const ShaderCompiler::Diagnostic &diagnostic) -> bool {
     //     return diagnostic.filename != filename;
     // });
-    write<MessageType>(MessageType::LINT_SUCCESS);
-    write<uint64_t>(bufferNumber);
+    outputStream.write<MessageType>(MessageType::LINT_SUCCESS);
+    outputStream.write<uint64_t>(bufferNumber);
 
-    write<uint64_t>(diagnostics.size());
+    outputStream.write<uint64_t>(diagnostics.size());
     for (const ShaderCompiler::Diagnostic &diagnostic: diagnostics)
     {
-        write<std::string>(std::format("({}): {}", diagnostic.filename, diagnostic.message));
-        write<uint64_t>(diagnostic.line);
-        write<uint64_t>(diagnostic.column);
-        write<ShaderCompiler::Diagnostic::Severity>(diagnostic.severity);
+        outputStream.write<std::string>(std::format("({}): {}", diagnostic.filename, diagnostic.message));
+        outputStream.write<uint64_t>(diagnostic.line);
+        outputStream.write<uint64_t>(diagnostic.column);
+        outputStream.write<ShaderCompiler::Diagnostic::Severity>(diagnostic.severity);
     }
+    outputStream.flush();
 }
 } // namespace
 
@@ -135,25 +89,29 @@ int main()
 {
     while (true)
     {
-        switch (read<MessageType>())
+        const BinaryStream inputStream = BinaryStream(std::cin);
+        if (inputStream.remainingBytes() < 1)
         {
+            continue;
+        }
+        switch (inputStream.read<MessageType>())
+        {
+            default:
+            {
+                BinaryStream outputStream = BinaryStream();
+                outputStream.write(MessageType::INVALID);
+                outputStream.flush();
+                break;
+            }
             case MessageType::EXIT:
                 return 0;
-            case MessageType::INVALID:
-            case MessageType::CONFIG_SUCCESS:
-            case MessageType::CONFIG_FAILED:
-            case MessageType::LINT_SUCCESS:
-            case MessageType::LINT_FAILED:
-                write<MessageType>(MessageType::INVALID);
-                break;
             case MessageType::CONFIG_REQUEST:
-                handleConfigRequest();
+                handleConfigRequest(inputStream);
                 break;
             case MessageType::LINT_REQUEST:
-                handleLintRequest();
+                handleLintRequest(inputStream);
                 break;
         }
-        std::cout.flush();
     }
 
     return 0;

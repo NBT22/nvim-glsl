@@ -336,10 +336,12 @@ std::vector<ShaderCompiler::Diagnostic> ShaderCompiler::compile_(const std::stri
 
     static constexpr EShMessages MESSAGES = static_cast<EShMessages>(EShMsgSpvRules |
                                                                      EShMsgVulkanRules |
-                                                                     EShMsgDisplayErrorColumn);
+                                                                     EShMsgDisplayErrorColumn |
+                                                                     EShMsgCascadingErrors);
     static constexpr int DEFAULT_GLSL_VERSION = 460;
     if (!shader.parse(GetDefaultResources(), DEFAULT_GLSL_VERSION, false, MESSAGES, includer_))
     {
+        std::cerr << shader.getInfoLog() << std::endl;
         return parseDiagnostics(shader.getInfoLog());
     }
 

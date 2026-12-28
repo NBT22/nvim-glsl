@@ -8,42 +8,6 @@
 
 namespace
 {
-template<typename T> T read(const void *&binary)
-{
-    const T *const value = static_cast<const T *const>(binary);
-    binary = static_cast<const char *>(binary) + sizeof(T);
-    return *value;
-}
-template<> std::string read<std::string>(const void *&binary)
-{
-    const uint64_t length = read<uint64_t>(binary);
-    if (length == 0)
-    {
-        return "";
-    }
-    std::string output;
-    output.reserve(length);
-    for (uint64_t i = 0; i < length; i++)
-    {
-        output.push_back(read<char>(binary));
-    }
-    return output;
-}
-template<> std::vector<std::string> read<std::vector<std::string>>(const void *&binary)
-{
-    const uint64_t length = read<uint64_t>(binary);
-    if (length == 0)
-    {
-        return {};
-    }
-    std::vector<std::string> output;
-    output.reserve(length);
-    for (uint64_t i = 0; i < length; i++)
-    {
-        output.emplace_back(read<std::string>(binary));
-    }
-    return output;
-}
 std::optional<glslang::EshTargetClientVersion> getClientVersion(const std::string &targetVersionString)
 {
     if (targetVersionString == "vulkan1.0")
@@ -70,9 +34,9 @@ std::optional<glslang::EshTargetClientVersion> getClientVersion(const std::strin
 }
 } // namespace
 
-Config::Config(const void *binary): debounce_(read<uint64_t>(binary))
+Config::Config(const BinaryStream &binaryStream): debounce_(binaryStream.read<uint64_t>())
 {
-    const std::string targetVersionString = read<std::string>(binary);
+    const std::string targetVersionString = binaryStream.read<std::string>();
     if (!targetVersionString.empty())
     {
         std::optional<glslang::EshTargetClientVersion> clientVersion = getClientVersion(targetVersionString);
@@ -83,11 +47,11 @@ Config::Config(const void *binary): debounce_(read<uint64_t>(binary))
         }
         version_ = clientVersion.value();
     }
-    relativeIncludeDirs_ = read<std::vector<std::string>>(binary);
-    systemIncludeDirs_ = read<std::vector<std::string>>(binary);
+    relativeIncludeDirs_ = binaryStream.read<std::vector<std::string>>();
+    systemIncludeDirs_ = binaryStream.read<std::vector<std::string>>();
 
-    const std::vector<std::string> defines = read<std::vector<std::string>>(binary);
-    const std::vector<std::string> implicitExtensions = read<std::vector<std::string>>(binary);
+    const std::vector<std::string> defines = binaryStream.read<std::vector<std::string>>();
+    const std::vector<std::string> implicitExtensions = binaryStream.read<std::vector<std::string>>();
     std::stringstream preambleString{};
     for (const std::string &extension: implicitExtensions)
     {
@@ -97,10 +61,10 @@ Config::Config(const void *binary): debounce_(read<uint64_t>(binary))
     {
         preambleString << "#define " << define << '\n';
     }
-    preambleString << read<std::string>(binary) << '\n';
+    preambleString << binaryStream.read<std::string>() << '\n';
 
-    const auto createStagePreamble = [this, &binary, &preambleString](const EShLanguage stage) -> void {
-        const std::vector<std::string> stageDefines = read<std::vector<std::string>>(binary);
+    const auto createStagePreamble = [this, &binaryStream, &preambleString](const EShLanguage stage) -> void {
+        const std::vector<std::string> stageDefines = binaryStream.read<std::vector<std::string>>();
         std::stringstream stagePreambleString{};
         stagePreambleString << preambleString.str();
         for (const std::string &define: stageDefines)

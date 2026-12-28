@@ -25,9 +25,11 @@ target_compile_options(glslang PRIVATE -w) # Warnings are no fun :(
 
 add_executable(nvim-glsl-core
     src/main.cpp
+    src/BinaryStream.cpp
     src/Config.cpp
     src/ShaderCompiler.cpp
 
+    include/BinaryStream.hpp
     include/Config.hpp
     include/ShaderCompiler.hpp
 )

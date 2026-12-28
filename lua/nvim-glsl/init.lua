@@ -209,7 +209,9 @@ local coreProcess = nil
 
 function M.stop()
 	if coreProcess and not coreProcess:is_closing() then
-		coreProcess:write(string.char(MessageType.EXIT))
+		local binaryStream = BinaryStream.new()
+		binaryStream:appendByte(MessageType.EXIT)
+		binaryStream:write(coreProcess)
 		coreProcess:wait(1000)
 		if not coreProcess:is_closing() then
 			coreProcess:close()
@@ -228,13 +230,12 @@ local function initConfig(buf)
 	if vim.bo[buf].filetype ~= "glsl" then
 		return
 	end
-	local optionsBinaryStream = getOptionsAsBinary()
 	local messageBinaryStream = BinaryStream.new()
+	messageBinaryStream:appendByte(MessageType.CONFIG_REQUEST)
 	messageBinaryStream:append(buf)
 	messageBinaryStream:append(vim.api.nvim_buf_get_name(buf))
-	messageBinaryStream:append(optionsBinaryStream:str())
-	coreProcess:write(string.char(MessageType.CONFIG_REQUEST))
-	coreProcess:write(messageBinaryStream:str())
+	messageBinaryStream:append(getOptionsAsBinary():str())
+	messageBinaryStream:write(coreProcess)
 end
 
 local function lint(buf)
@@ -244,12 +245,50 @@ local function lint(buf)
 	if vim.bo[buf].filetype ~= "glsl" then
 		return
 	end
-	coreProcess:write(string.char(MessageType.LINT_REQUEST))
-	local bufferBinaryStream = BinaryStream.new()
-	bufferBinaryStream:append(buf)
-	bufferBinaryStream:append(vim.api.nvim_buf_get_name(buf))
-	bufferBinaryStream:append(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"))
-	coreProcess:write(bufferBinaryStream:str())
+	local binaryStream = BinaryStream.new()
+	binaryStream:appendByte(MessageType.LINT_REQUEST)
+	binaryStream:append(buf)
+	binaryStream:append(vim.api.nvim_buf_get_name(buf))
+	binaryStream:append(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"))
+	binaryStream:write(coreProcess)
+end
+
+local binaryStreams = {} ---@type BinaryStream[]
+local incompleteSize = "" ---@type string
+
+---@param data string
+local function readData(data)
+	data = incompleteSize .. data
+	if #binaryStreams > 0 and not binaryStreams[#binaryStreams]:filled() then
+		local bytesWritten = binaryStreams[#binaryStreams]:fill(data)
+		if bytesWritten < #data then
+			data = data:sub(bytesWritten + 1)
+		else
+			data = ""
+		end
+	end
+	while #data > 0 and (#binaryStreams == 0 or binaryStreams[#binaryStreams]:filled()) do
+		if #binaryStreams > 16 then
+			assert(false)
+		end
+		if #data < 8 then
+			incompleteSize = data
+			break
+		else
+			incompleteSize = ""
+			local lengthStream = BinaryStream.new(data, 8)
+			assert(lengthStream:filled())
+			data = data:sub(9)
+			binaryStreams[#binaryStreams + 1] = BinaryStream.new(data, lengthStream:readNumber())
+			if binaryStreams[#binaryStreams]:filled() then
+				assert(
+					#data >= binaryStreams[#binaryStreams]:length(),
+					#data .. "<" .. binaryStreams[#binaryStreams]:length()
+				)
+				data = data:sub(binaryStreams[#binaryStreams]:length() + 1)
+			end
+		end
+	end
 end
 
 --- @param opts? Options See `:help nvim-glsl-config` for documentation
@@ -258,11 +297,27 @@ function M.setup(opts)
 	globalOptions = opts
 	coreProcess = vim.system(vim.api.nvim_get_runtime_file("core/build/nvim-glsl-core", false), {
 		stdin = true,
-		-- TODO: There is a very real issue here with the fact that I assume this function is called exactly once per message
+		stderr = function(_, data)
+			vim.schedule(function()
+				if data ~= nil then
+					-- print(data)
+				end
+			end)
+		end,
 		stdout = function(_, data)
 			if data ~= nil then
+				readData(data)
 				vim.schedule(function()
-					local binaryStream = BinaryStream.new(data)
+					if binaryStreams[1] == nil or not binaryStreams[1]:filled() then
+						print("No binary stream available")
+						return
+					end
+					if binaryStreams[1]:length() == 0 then
+						print("removing empty stream")
+						table.remove(binaryStreams, 1)
+						return
+					end
+					local binaryStream = binaryStreams[1]
 					local messageType = binaryStream:readByte()
 					if messageType == MessageType.CONFIG_FAILED then
 						-- TODO: How did you do this...
@@ -289,8 +344,9 @@ function M.setup(opts)
 						end
 						vim.diagnostic.set(namespace, buf, diagnostics)
 					else
-						print("Unhandled message type " .. messageType)
+						print("Unhandled message type " .. (messageType or "nil"))
 					end
+					table.remove(binaryStreams, 1)
 				end)
 			end
 		end,

@@ -6,6 +6,7 @@
 #include <map>
 #include <ranges>
 #include <string>
+#include "BinaryStream.hpp"
 
 class Config
 {
@@ -13,7 +14,7 @@ class Config
         friend std::hash<Config>;
 
         Config() = default;
-        explicit Config(const void *binary);
+        explicit Config(const BinaryStream &binaryStream);
 
         bool operator==(const Config &other) const;
         std::strong_ordering operator<=>(const Config &other) const;
